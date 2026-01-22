@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>DJ Khaled: BIG TANK BOSS</title>
+    <style>
+        body { margin: 0; background: #000; color: #fbff00; font-family: 'Arial Black', sans-serif; overflow: hidden; }
+        #ui { position: fixed; top: 20px; left: 20px; z-index: 10; }
+        .stat { background: rgba(0,0,0,0.9); padding: 10px 20px; border: 3px solid #fbff00; margin-bottom: 5px; border-radius: 10px; font-size: 22px; transition: 0.3s; }
+        
+        /* Та самая багнутая картинка */
+        .broken-img {
+            width: 220px; height: 160px; background: #ddd; border: 2px solid #999;
+            display: flex; align-items: center; justify-content: center;
+            position: relative; margin: 20px auto;
+        }
+        .broken-img::before { content: "✕"; font-size: 60px; color: #999; }
+        .broken-img::after { content: "boss_final_render.png"; position: absolute; bottom: 5px; font-size: 10px; color: #666; font-family: sans-serif; }
+
+        #reward-popup {
+            position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0);
+            background: rgba(0,0,0,0.95); border: 5px solid #ff0055; padding: 25px;
+            text-align: center; z-index: 200; transition: 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            border-radius: 20px; pointer-events: none;
+        }
+        #reward-popup.show { transform: translate(-50%, -50%) scale(1); }
+
+        #death { position: fixed; inset: 0; background: rgba(0,0,0,0.9); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 500; }
+        #boot { position: fixed; inset: 0; background: #111; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 1000; }
+        .start-btn { background: #fbff00; color: #000; padding: 20px 50px; font-size: 30px; border: none; cursor: pointer; border-radius: 50px; font-weight: bold; }
+        
+        #music-panel { position: fixed; bottom: 20px; right: 20px; z-index: 100; background: #000; padding: 15px; border: 3px solid #fbff00; border-radius: 20px; text-align: center; }
+        .file-btn { background: #fbff00; color: #000; padding: 10px; border-radius: 5px; cursor: pointer; font-weight: bold; display: block; margin-top: 5px; }
+
+        .shake { animation: shake 0.1s infinite; }
+        @keyframes shake { 0% { transform: translate(3px, 3px); } 50% { transform: translate(-3px, -4px); } 100% { transform: translate(3px, 4px); } }
+    </style>
+</head>
+<body>
+
+<div id="boot">
+    <h1 style="font-size: 50px; text-align: center;">WE THE BEST<br><span style="color: #ff0055;">BIG TANK BOSS</span></h1>
+    <button class="start-btn" onclick="start()">START MISSION</button>
+</div>
+
+<div id="ui">
+    <div class="stat">HP: <span id="hp">100</span>%</div>
+    <div class="stat">KILLS: <span id="score">0</span></div>
+    <div class="stat" id="boss-ui" style="display:none; color: #ff0055; border-color: #ff0055; background: #300;">BOSS TANK: <span id="boss-hp">3000</span></div>
+</div>
+
+<div id="reward-popup">
+    <h1 style="margin:0; font-size: 45px; color:#ff0055;">BOSS ARRIVED!</h1>
+    <p style="color:#fff; font-size: 18px;">THE BIGGEST ONE! GOD DID!</p>
+    <div class="broken-img"></div>
+</div>
+
+<div id="music-panel">
+    <div style="font-size: 11px; color: #fff;">LOAD WILD THOUGHTS (.mp3)</div>
+    <input type="file" id="audio-upload" accept="audio/*" style="display:none">
+    <label for="audio-upload" class="file-btn">📁 SELECT FILE</label>
+</div>
+
+<div id="death">
+    <h1 style="font-size: 60px; color: #fbff00;">ANOTHER ONE!</h1>
+    <button class="start-btn" onclick="location.reload()">TRY AGAIN</button>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    
+    let userAudio = new Audio();
+    userAudio.loop = true;
+    const sndAnother = new Audio('https://www.myinstants.com/media/sounds/dj-khaled-another-one.mp3');
+
+    document.getElementById('audio-upload').onchange = function(e) {
+        const file = e.target.files[0];
+        if (file) { userAudio.src = URL.createObjectURL(file); userAudio.play(); }
+    };
+
+    let player, enemies, bullets, active = false, score = 0;
+    let boss = null, isBossFight = false;
+    const WORLD = 3500;
+    const keys = {};
+    let mx = 0, my = 0;
+
+    window.onkeydown = e => keys[e.code] = true;
+    window.onkeyup = e => keys[e.code] = false;
+    window.onmousemove = e => { mx = e.clientX; my = e.clientY; };
+
+    function spawnBoss() {
+        isBossFight = true;
+        userAudio.volume = 1.0;
+        userAudio.playbackRate = 1.3;
+        document.body.classList.add('shake');
+        document.getElementById('boss-ui').style.display = 'block';
+        
+        boss = { 
+            x: player.x, 
+            y: player.y - 800, 
+            hp: 3000, 
+            a: Math.PI/2, 
+            last: 0, 
+            w: 250, 
+            h: 200 
+        };
+        
+        const popup = document.getElementById('reward-popup');
+        popup.classList.add('show');
+        setTimeout(() => popup.classList.remove('show'), 5000);
+    }
+
+    function start() {
+        document.getElementById('boot').style.display = 'none';
+        active = true;
+        init();
+        requestAnimationFrame(loop);
+    }
+
+    function init() {
+        player = { x: WORLD/2, y: WORLD/2, a: 0, ta: 0, hp: 100, last: 0, kick: 0 };
+        enemies = []; bullets = [];
+        for(let i=0; i<8; i++) spawn();
+    }
+
+    function spawn() {
+        enemies.push({ x: Math.random()*WORLD, y: Math.random()*WORLD, hp: 100, a: Math.random()*6, last: 0 });
+    }
+
+    function update() {
+        if(!active) return;
+        if(player.hp <= 0) {
+            document.getElementById('death').style.display = 'flex';
+            userAudio.pause();
+            active = false;
+            return;
+        }
+
+        let speed = isBossFight ? 8 : 6;
+        if(keys['KeyW']) { player.x += Math.cos(player.a)*speed; player.y += Math.sin(player.a)*speed; }
+        if(keys['KeyS']) { player.x -= Math.cos(player.a)*4; player.y -= Math.sin(player.a)*4; }
+        if(keys['KeyA']) player.a -= 0.05;
+        if(keys['KeyD']) player.a += 0.05;
+        
+        player.ta = Math.atan2(my - canvas.height/2, mx - canvas.width/2);
+        if(player.kick > 0) player.kick -= 2;
+
+        if(boss) {
+            let angToPlayer = Math.atan2(player.y - boss.y, player.x - boss.x);
+            boss.a = angToPlayer;
+            // Медленно едет к игроку
+            boss.x += Math.cos(angToPlayer) * 1.5;
+            boss.y += Math.sin(angToPlayer) * 1.5;
+
+            if(Date.now() - boss.last > 600) {
+                // Стреляет двумя пулями
+                bullets.push({x: boss.x, y: boss.y, a: angToPlayer - 0.2, s: 10, p: false, boss: true});
+                bullets.push({x: boss.x, y: boss.y, a: angToPlayer + 0.2, s: 10, p: false, boss: true});
+                boss.last = Date.now();
+            }
+            document.getElementById('boss-hp').innerText = boss.hp;
+        }
+
+        bullets.forEach((b, i) => {
+            b.x += Math.cos(b.a)*b.s; b.y += Math.sin(b.a)*b.s;
+            if(b.p) {
+                if(boss && Math.hypot(b.x-boss.x, b.y-boss.y) < 120) {
+                    boss.hp -= 50; bullets.splice(i, 1);
+                    if(boss.hp <= 0) { boss = null; score += 1000; isBossFight = false; document.body.classList.remove('shake'); }
+                }
+                enemies.forEach((en, ei) => {
+                    if(Math.hypot(b.x-en.x, b.y-en.y) < 45) {
+                        en.hp -= 50; bullets.splice(i, 1);
+                        if(en.hp <= 0) {
+                            sndAnother.currentTime = 0; sndAnother.play().catch(()=>{});
+                            enemies.splice(ei, 1); score++; spawn();
+                            if(score === 10) spawnBoss();
+                        }
+                    }
+                });
+            } else if(Math.hypot(b.x-player.x, b.y-player.y) < 40) {
+                player.hp -= b.boss ? 15 : 10; bullets.splice(i, 1);
+            }
+        });
+
+        enemies.forEach(en => {
+            let d = Math.hypot(player.x-en.x, player.y-en.y);
+            let ang = Math.atan2(player.y-en.y, player.x-en.x);
+            en.a = ang;
+            if(d > 400) { en.x += Math.cos(ang)*2.5; en.y += Math.sin(ang)*2.5; }
+            if(d < 650 && Date.now() - en.last > 2000) {
+                bullets.push({x: en.x, y: en.y, a: ang, s: 10, p: false});
+                en.last = Date.now();
+            }
+        });
+        
+        document.getElementById('hp').innerText = Math.max(0, player.hp);
+        document.getElementById('score').innerText = score;
+    }
+
+    function drawTank(t, isP) {
+        ctx.save(); ctx.translate(t.x, t.y);
+        ctx.save(); ctx.rotate(t.a);
+        ctx.fillStyle = '#222'; ctx.fillRect(-45, -35, 90, 15); ctx.fillRect(-45, 20, 90, 15);
+        ctx.fillStyle = isP ? (isBossFight ? '#ffd700' : '#ffd700') : '#444'; 
+        if(isP && isBossFight) { ctx.shadowBlur = 30; ctx.shadowColor = '#ffd700'; }
+        ctx.fillRect(-40, -30, 80, 60); ctx.strokeRect(-40, -30, 80, 60);
+        ctx.restore();
+        ctx.save(); ctx.rotate(t.ta || t.a);
+        if(isP) ctx.translate(-t.kick, 0); 
+        ctx.fillStyle = isP ? '#fff' : '#666';
+        ctx.fillRect(0, -10, 60, 20); ctx.beginPath(); ctx.arc(0,0,30,0,7); ctx.fill();
+        ctx.restore(); ctx.restore();
+    }
+
+    function drawBoss(b) {
+        ctx.save(); ctx.translate(b.x, b.y);
+        ctx.rotate(b.a);
+        // Гусеницы босса
+        ctx.fillStyle = '#111';
+        ctx.fillRect(-140, -110, 280, 40); ctx.fillRect(-140, 70, 280, 40);
+        // Корпус босса
+        ctx.fillStyle = '#333'; ctx.strokeStyle = '#ff0055'; ctx.lineWidth = 5;
+        ctx.fillRect(-120, -80, 240, 160); ctx.strokeRect(-120, -80, 240, 160);
+        // Две башни
+        ctx.fillStyle = '#222';
+        ctx.fillRect(20, -50, 100, 25); ctx.fillRect(20, 25, 100, 25);
+        ctx.beginPath(); ctx.arc(0,0,70,0,7); ctx.fill(); ctx.stroke();
+        ctx.restore();
+    }
+
+    function draw() {
+        canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+        ctx.fillStyle = isBossFight ? '#1a0000' : '#1a1a1a'; ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.save(); ctx.translate(canvas.width/2 - player.x, canvas.height/2 - player.y);
+        ctx.strokeStyle = isBossFight ? '#500' : '#333';
+        for(let i=0; i<=WORLD; i+=200) {
+            ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i,WORLD); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(0,i); ctx.lineTo(WORLD,i); ctx.stroke();
+        }
+        enemies.forEach(en => drawTank(en, false));
+        if(boss) drawBoss(boss);
+        drawTank(player, true);
+        bullets.forEach(b => {
+            ctx.fillStyle = b.p ? '#fbff00' : (b.boss ? '#ff0055' : '#ff0055');
+            ctx.shadowBlur = b.boss ? 20 : 0; ctx.shadowColor = '#ff0055';
+            ctx.beginPath(); ctx.arc(b.x, b.y, b.boss ? 25 : 12, 0, 7); ctx.fill();
+        });
+        ctx.restore();
+        if(isBossFight && Math.random() > 0.97) { ctx.fillStyle = 'rgba(255,0,0,0.1)'; ctx.fillRect(0,0,canvas.width,canvas.height); }
+    }
+
+    window.onmousedown = () => {
+        let fr = isBossFight ? 180 : 300;
+        if(active && player.hp > 0 && Date.now() - player.last > fr) {
+            bullets.push({x: player.x, y: player.y, a: player.ta, s: 25, p: true});
+            player.last = Date.now(); player.kick = 15;
+        }
+    };
+    function loop() { update(); draw(); requestAnimationFrame(loop); }
+</script>
+</body>
+</html>
